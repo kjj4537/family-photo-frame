@@ -2,7 +2,7 @@
   'use strict';
   function el(id){return document.getElementById(id);}
   var requests={},serial=0,scanId=0,scanBusy=false;
-  var bag=new ShuffleBag(), savedLink='', savedPassword=false, origin='online', seconds=15;
+  var bag=new ShuffleBag(), savedLink='', savedHost='', savedPassword=false, origin='online', seconds=15;
   var stage=false,visible=true,paused=false,controls=false,epoch=0,loading=false,buffer=null;
   var shown=null,advance=false,timer=0,hideTimer=0,retryTimer=0,lastCheck=0,badImages=0;
   function request(op,args,track){
@@ -31,7 +31,8 @@
   function busy(yes){
     scanBusy=yes;el('connect').disabled=yes;el('connect').textContent=yes?'사진 목록 확인 중…':'연결하고 재생';
   }
-  function configure(link,locked){
+  function configure(link,locked,host){
+    savedHost=host||'';el('certificateHost').value=savedHost;
     savedLink=link||'';savedPassword=!!locked;el('link').value=savedLink;
     el('password').value='';el('password').placeholder=savedPassword?'저장된 앨범 암호 사용':'공유 앨범의 암호';
     el('savedActions').hidden=!savedLink;
@@ -124,7 +125,7 @@
     },function(e){photoFail(e,stamp);});
   }
   function applyRemote(r,connecting){
-    configure(r.link,r.locked);setRows(r.items,'online');lastCheck=Date.now();
+    configure(r.link,r.locked,r.certificateHost);setRows(r.items,'online');lastCheck=Date.now();
     if(r.items.length){
       msg('전체 사진 '+bag.count.toLocaleString()+'장을 연결했습니다.');
       if(connecting)start();else if(stage){if(!shown)advanceNow();else prefetch();}
@@ -151,14 +152,15 @@
   }
   el('albumForm').onsubmit=function(event){
     event.preventDefault();if(scanBusy)return;
-    var link=el('link').value.trim(),pwd=el('password').value;
+    var link=el('link').value.trim(),pwd=el('password').value,host=el('certificateHost').value.trim().toLowerCase();
     if(!link)return;
-    if(savedLink===link&&!pwd&&origin==='online'&&bag.count){start();return;}
+    if(savedLink===link&&host===savedHost&&!pwd&&origin==='online'&&bag.count){start();return;}
     busy(true);msg('앨범을 열고 사진 목록을 확인하고 있습니다…');
-    request('connect',{link:link,password:pwd,useSaved:link===savedLink&&!pwd},true).then(function(r){
+    request('connect',{link:link,password:pwd,certificateHost:host,useSaved:link===savedLink&&host===savedHost&&!pwd},true).then(function(r){
       busy(false);resetPlayer();bag=new ShuffleBag();applyRemote(r,true);
     },function(e){busy(false);msg(e.message,true);});
   };
+  el('checkUpdate').onclick=function(){Frame.checkUpdate();};
   el('seconds').onchange=function(){
     seconds=Number(el('seconds').value);request('seconds',{value:seconds}).catch(function(e){msg(e.message,true);});schedule();
   };
@@ -183,7 +185,7 @@
   };
   setInterval(function(){if(visible && stage && !scanBusy && Date.now()-lastCheck>=(origin==='cache'?60000:1800000))refresh(false);},30000);
   request('boot').then(function(r){
-    seconds=r.seconds||15;el('seconds').value=String(seconds);configure(r.link,r.locked);
+    seconds=r.seconds||15;el('seconds').value=String(seconds);configure(r.link,r.locked,r.certificateHost);
     if(!savedLink)return;
     if(r.cache&&r.cache.length){setRows(r.cache,'cache');start();}
     refresh(true);

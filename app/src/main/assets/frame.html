@@ -14,6 +14,8 @@
       <form id="albumForm">
         <label for="link">앨범 공유 링크</label>
         <input id="link" type="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://…/mo/sharing/…" required>
+        <label for="certificateHost">NAS 인증서 이름 <span>내부 IP 연결 시</span></label>
+        <input id="certificateHost" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="DSM 기본 인증서의 도메인">
         <label for="password">앨범 암호 <span>설정한 경우</span></label>
         <input id="password" type="password" autocomplete="off" placeholder="공유 앨범의 암호">
         <div class="interval"><label for="seconds">사진 전환 간격</label>
@@ -22,6 +24,7 @@
         <div class="notice" id="notice" role="status" aria-live="polite"></div>
         <button id="connect" class="primary" type="submit">연결하고 재생</button>
       </form>
+      <button class="textButton" type="button" id="checkUpdate">업데이트 확인</button>
       <div id="savedActions" hidden><button class="textButton" id="resume">재생으로 돌아가기</button><button class="textButton muted" id="forget">연결 해제</button></div>
       <button class="guideToggle" id="guideToggle" aria-expanded="false" aria-controls="guide">전체 사진을 연결하는 방법 <span id="chevron">⌄</span></button>
       <ol id="guide" hidden>
