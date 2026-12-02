@@ -4,10 +4,8 @@ on:
   push:
     paths:
       - '.github/workflows/screen-test.yml'
-
 permissions:
   contents: read
-
 jobs:
   screen:
     runs-on: ubuntu-latest
@@ -23,12 +21,14 @@ jobs:
       - name: Start Android 9 emulator
         shell: bash
         run: |
+          export JAVA_HOME="${JAVA_HOME_21_X64:-$JAVA_HOME}"
           tools_dir="$(dirname "$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)")"
-          export PATH="$tools_dir:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          export PATH="$tools_dir:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          sdkmanager 'emulator' 'platform-tools' 'system-images;android-28;default;x86_64' >/dev/null
-          echo no | avdmanager create avd --name frame --package 'system-images;android-28;default;x86_64' --force
+          image='system-images;android-28;google_apis;x86_64'
+          sdkmanager --sdk_root="$ANDROID_HOME" --install 'emulator' 'platform-tools' "$image" > "$RUNNER_TEMP/frame-sdk.log" 2>&1 || { tr '\r' '\n' < "$RUNNER_TEMP/frame-sdk.log" | tail -30; exit 1; }
+          echo no | avdmanager create avd --name frame --package "$image" --device pixel --force
           nohup "$ANDROID_HOME/emulator/emulator" -avd frame -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/frame-emulator.log" 2>&1 &
           timeout 150 adb wait-for-device
           for n in {1..150}; do
