@@ -2,6 +2,10 @@
 
 시놀로지 포토 백업 사진을 무작위로 재생하는 안드로이드 앱입니다. Android 7.0 이상에서 사용할 수 있도록 만들었습니다.
 
+## 설치
+
+태블릿에서 [v1.0 릴리스](https://github.com/kjj4537/family-photo-frame/releases/tag/v1.0)를 열고 **Assets**의 `FamilyPhotoFrame.apk`를 내려받아 설치합니다. 비공개 저장소이므로 접근 권한이 있는 GitHub 계정으로 로그인해야 합니다.
+
 ## 연결
 
 1. 시놀로지 포토에서 조건부 앨범을 만듭니다. 원본은 백업 폴더 전체로, 파일 유형은 사진으로 지정합니다.
@@ -16,4 +20,4 @@
 
 ## 빌드
 
-Android Studio에서 이 폴더를 엽니다. JDK 17과 Android SDK 35를 사용합니다. Windows에서는 `gradlew.bat assembleDebug`, macOS와 Linux에서는 `./gradlew assembleDebug`로 디버그 APK를 만들 수 있습니다. 본인 명의의 배포본은 Android Studio의 서명된 APK 생성 메뉴에서 빌드합니다.
+Android Studio에서 이 폴더를 엽니다. JDK 17과 Android SDK 35를 사용합니다. Windows에서는 `gradlew.bat assembleDebug`, macOS와 Linux에서는 `sh ./gradlew assembleDebug`로 디버그 APK를 만들 수 있습니다. 본인 명의의 배포본은 Android Studio의 서명된 APK 생성 메뉴에서 빌드합니다.
