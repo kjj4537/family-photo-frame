@@ -1,9 +1,6 @@
 name: Scheduled display on Android 9
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/screen-test.yml'
 permissions:
   contents: read
 jobs:
