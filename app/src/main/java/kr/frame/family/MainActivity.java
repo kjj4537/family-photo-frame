@@ -22,6 +22,7 @@ public final class MainActivity extends Activity {
     private WebView web;
     private boolean slideshow;
     private boolean editingHours;
+    private volatile boolean editingConnection;
     private boolean resumed;
     private volatile boolean resting;
     private volatile Session connecting;
@@ -106,9 +107,9 @@ public final class MainActivity extends Activity {
         synchronized(state){active=s;}
         return result.put("link",s.remote.link).put("locked",!s.remote.password.isEmpty()).put("certificateHost",s.remote.certificateHost).put("cache",s.local.cached());
     }
-    private JSONObject scan(final int id, final int generation,final Session s) throws Exception {
+    private JSONObject scan(final int id, final int generation,final Session s, final boolean manual) throws Exception {
         JSONArray items=s.remote.scan(new Album.Progress(){
-            public boolean cancelled(){return closed||resting||change!=generation;}
+            public boolean cancelled(){return closed||(resting && !manual)||change!=generation;}
             public void counted(int n){js("window.frameProgress && window.frameProgress("+id+","+n+")");}
         });
         return value("items",items).put("link",s.remote.link).put("locked",!s.remote.password.isEmpty()).put("certificateHost",s.remote.certificateHost);
@@ -116,7 +117,7 @@ public final class MainActivity extends Activity {
     private JSONObject handle(int id,String op,JSONObject args,int gen) throws Exception {
         if(op.equals("boot")) return boot();
         if(op.equals("seconds")) {settings.seconds(args.getInt("value"));return value("seconds",settings.seconds());}
-        if(resting && (op.equals("connect") || op.equals("refresh") || op.equals("image")))
+        if(resting && ((op.equals("connect") && !editingConnection) || op.equals("refresh") || op.equals("image")))
             throw new Album.Problem("schedule","현재 예약 대기 중입니다.");
         if(op.equals("connect")) {
             Session previous=active;
@@ -125,11 +126,11 @@ public final class MainActivity extends Activity {
                 input=new Album(input.link,previous.remote.password,input.certificateHost);
             Session candidate=new Session(input);
             synchronized(state) {
-                if(resting||gen!=change) throw new InterruptedIOException();
+                if((resting && !editingConnection)||gen!=change) throw new InterruptedIOException();
                 connecting=candidate;
             }
             JSONObject result;
-            try {result=scan(id,gen,candidate);}
+            try {result=scan(id,gen,candidate,editingConnection);}
             finally {synchronized(state){if(connecting==candidate) connecting=null;}}
             synchronized(state) {
                 if(closed||gen!=change) throw new InterruptedIOException();
@@ -150,7 +151,7 @@ public final class MainActivity extends Activity {
         Session s=current();
         if(op.equals("refresh")){
             JSONObject result;
-            try {result=scan(id,gen,s);} catch(Album.Problem e){
+            try {result=scan(id,gen,s,false);} catch(Album.Problem e){
                 if(e.kind.equals("access")||e.kind.equals("missing")) {
                     synchronized(state){if(active==s && gen==change){s.local.retire();active=new Session(s.remote);}}
                 }
@@ -197,13 +198,14 @@ public final class MainActivity extends Activity {
     }
 
     private void displayState() {
-        boolean play=slideshow && !resting && !editingHours;
+        boolean editing=editingHours || editingConnection;
+        boolean play=slideshow && !resting && !editing;
         if(play) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        if(resting || editingHours) {lockDisplay(false);wakeWindow(false);}
+        if(resting || editing) {lockDisplay(false);wakeWindow(false);}
         else if(!FrameAlarms.hours(this).showLocked || !FrameAlarms.hours(this).enabled) lockDisplay(false);
         WindowManager.LayoutParams attrs=getWindow().getAttributes();
-        float brightness=resting && !editingHours ? 0.015f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        float brightness=resting && !editing ? 0.015f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
         if(attrs.screenBrightness!=brightness){attrs.screenBrightness=brightness;getWindow().setAttributes(attrs);}
         getWindow().getDecorView().setSystemUiVisibility(play?
                 View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|
@@ -261,6 +263,10 @@ public final class MainActivity extends Activity {
                 });
                 return "";
             } catch(Exception invalid){return "날짜와 시작·종료 시간을 확인해 주세요.";}
+        }
+        @JavascriptInterface public void editConnection(boolean edit) {
+            editingConnection=edit;
+            runOnUiThread(() -> {if(!closed)displayState();});
         }
         @JavascriptInterface public void editHours(boolean edit) {
             runOnUiThread(() -> {editingHours=edit;displayState();});
