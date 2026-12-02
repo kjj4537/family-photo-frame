@@ -4,13 +4,19 @@
 
 ## 설치
 
-태블릿에서 [v1.0 릴리스](https://github.com/kjj4537/family-photo-frame/releases/tag/v1.0)를 열고 **Assets**의 `FamilyPhotoFrame.apk`를 내려받아 설치합니다. GitHub 로그인 없이 내려받을 수 있습니다.
+태블릿에서 [FamilyPhotoFrame.apk 내려받기](https://github.com/kjj4537/family-photo-frame/raw/refs/heads/main/FamilyPhotoFrame.apk)를 눌러 설치한 뒤 **가족 사진 액자**를 엽니다. v1.0 사용자는 새 앱을 한 번 설치하고 앨범을 다시 연결합니다. 두 앱은 함께 둘 수 있습니다.
+
+## 자동 업데이트
+
+앱을 처음 열 때와 이후 약 6시간마다 저장소 최상단의 APK를 확인합니다. 안드로이드가 백그라운드 작업을 늦추면 재개 시 다시 확인합니다. 같은 배포자 서명의 더 높은 버전만 설치 대상으로 삼습니다. 시스템이 허용하면 자동 설치하며, 확인이 필요한 태블릿에서는 앱을 사용할 때 표준 설치 화면이 열립니다. Android 8 이상에서는 처음 업데이트할 때 이 앱의 설치 권한을 허용해야 할 수 있습니다. 설정 화면의 **업데이트 확인**으로 즉시 확인할 수도 있습니다.
 
 ## 연결
 
 1. 시놀로지 포토에서 조건부 앨범을 만듭니다. 원본은 백업 폴더 전체로, 파일 유형은 사진으로 지정합니다.
 2. 앨범 공유를 켜고 공개와 암호 필요를 선택합니다.
 3. 태블릿에 HTTPS 공유 주소와 앨범 전용 암호를 입력합니다. 앱은 브라우저에서 실제 앨범이 열린 뒤의 `/mo/sharing/…` 형태 주소를 사용합니다. 일부 QuickConnect 단축 주소는 브라우저에서 먼저 열어야 합니다.
+
+같은 공유기에서 NAS 내부 IP로 접속할 때는 HTTPS 공유 링크를 그대로 입력하고 **NAS 인증서 이름**에 DSM 기본 인증서에 표시된 도메인을 입력합니다. 실제 연결은 입력한 내부 IP와 포트를 사용하고, 인증서의 신뢰 체인과 도메인 이름을 확인합니다. 일반 도메인 링크를 사용할 때는 이 칸을 비워 둡니다.
 
 ## 재생
 
@@ -21,3 +27,5 @@
 ## 빌드
 
 Android Studio에서 이 폴더를 엽니다. JDK 17과 Android SDK 35를 사용합니다. Windows에서는 `gradlew.bat assembleDebug`, macOS와 Linux에서는 `sh ./gradlew assembleDebug`로 디버그 APK를 만들 수 있습니다. 본인 명의의 배포본은 Android Studio의 서명된 APK 생성 메뉴에서 빌드합니다.
+
+후속 업데이트는 같은 앱 ID와 배포 서명 키로 빌드하고 `versionCode`를 올린 뒤, 저장소 최상단의 `FamilyPhotoFrame.apk`를 교체합니다. GitHub Actions의 **Android build**에서는 서명 전 APK를 만들 수 있습니다.
