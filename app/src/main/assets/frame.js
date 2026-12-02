@@ -1,6 +1,7 @@
 (function(){
   'use strict';
   function el(id){return document.getElementById(id);}
+  var sleeping=Frame.isResting(), booted=false, editingConnection=false;
   var requests={},serial=0,scanId=0,scanBusy=false;
   var bag=new ShuffleBag(), savedLink='', savedHost='', savedPassword=false, origin='online', seconds=15;
   var stage=false,visible=true,paused=false,controls=false,epoch=0,loading=false,buffer=null;
@@ -29,13 +30,33 @@
   };
   function msg(text,error){el('notice').textContent=text||'';el('notice').className=error?'notice error':'notice';}
   function busy(yes){
-    scanBusy=yes;el('connect').disabled=yes;el('connect').textContent=yes?'사진 목록 확인 중…':'연결하고 재생';
+    scanBusy=yes;el('connect').disabled=yes;el('connect').textContent=yes?'사진 목록 확인 중…':(savedLink?'연결 정보 저장':'연결하고 재생');
   }
   function configure(link,locked,host){
     savedHost=host||'';el('certificateHost').value=savedHost;
     savedLink=link||'';savedPassword=!!locked;el('link').value=savedLink;
-    el('password').value='';el('password').placeholder=savedPassword?'저장된 앨범 암호 사용':'공유 앨범의 암호';
+    el('password').value='';el('clearPassword').checked=false;passwordFields();
+    el('connect').textContent=savedLink?'연결 정보 저장':'연결하고 재생';
     el('savedActions').hidden=!savedLink;
+  }
+  function passwordFields(){
+    var reuse=savedPassword && el('link').value.trim()===savedLink && el('certificateHost').value.trim().toLowerCase()===savedHost;
+    el('clearPasswordRow').hidden=!reuse;
+    if(!reuse)el('clearPassword').checked=false;
+    el('password').disabled=el('clearPassword').checked;
+    if(el('password').disabled)el('password').value='';
+    el('password').placeholder=reuse?'비워 두면 저장된 암호를 사용합니다':'공유 앨범의 암호';
+  }
+  el('link').oninput=passwordFields;el('certificateHost').oninput=passwordFields;el('clearPassword').onchange=passwordFields;
+  function editing(on){
+    editingConnection=on;Frame.editConnection(on);
+  }
+  function openSettings(){
+    editing(true);configure(savedLink,savedPassword,savedHost);modeScreen(false);msg('');
+  }
+  function returnToFrame(){
+    editing(false);modeScreen(!sleeping && !!savedLink);
+    if(!sleeping && savedLink){if(bag.count)start();else refresh(true);}
   }
   function counts(){el('count').textContent=(origin==='cache'?'저장된 사진 ':'전체 사진 ')+bag.count.toLocaleString()+'장';}
   function toolbar(on){
@@ -43,9 +64,11 @@
     if(on && !paused && shown)hideTimer=setTimeout(function(){toolbar(false);},5500);
   }
   function modeScreen(on){
-    stage=on;el('stage').hidden=!on;el('setup').hidden=on;
+    on=on&&!sleeping;
+    stage=on;el('stage').hidden=!on;el('setup').hidden=on||(sleeping&&!editingConnection);
+    el('standby').hidden=!sleeping||editingConnection;
     Frame.playing(on);clearTimeout(timer);timer=0;
-    if(!on){toolbar(false);clearTimeout(retryTimer);el('resume').hidden=!bag.count;}
+    if(!on){toolbar(false);clearTimeout(retryTimer);el('resume').hidden=!savedLink;}
   }
   function resetPlayer(){
     epoch++;loading=false;buffer=null;shown=null;badImages=0;advance=false;
@@ -55,18 +78,21 @@
     paused=false;el('pause').textContent='일시정지';
   }
   function empty(message){
-    resetPlayer();bag=new ShuffleBag();modeScreen(false);
-    msg(message||'앨범에 사진이 없습니다. 백업 폴더와 파일 유형을 확인해 주세요.',true);
+    resetPlayer();bag=new ShuffleBag();origin='cache';
+    var text=message||'앨범에 사진이 없습니다. 백업 폴더와 파일 유형을 확인해 주세요.';
+    if(savedLink && !sleeping && !editingConnection){
+      modeScreen(true);el('waiting').textContent=text;counts();toolbar(true);
+    }else{modeScreen(false);msg(text,true);}
   }
   function setRows(rows,which){
-    origin=which;bag.replace(rows);counts();el('resume').hidden=!bag.count;
+    origin=which;bag.replace(rows);counts();el('resume').hidden=!savedLink;
     if(buffer && !bag.rows[buffer.id])buffer=null;
     if(shown && !bag.rows[shown]){shown=null;el('picture').hidden=true;el('picture').removeAttribute('src');}
     if(!bag.count){empty(which==='cache'?'저장된 사진이 아직 없습니다. NAS에 연결한 뒤 재생해 주세요.':'선택한 앨범에 사진이 없습니다. 백업 폴더와 파일 유형을 확인해 주세요.');return;}
     if(stage && !shown)advanceNow();
   }
   function start(){
-    if(!bag.count)return;modeScreen(true);toolbar(false);
+    if(editingConnection||sleeping||!bag.count)return;modeScreen(true);toolbar(false);
     if(shown){schedule();prefetch();}else advanceNow();
   }
   function schedule(){
@@ -125,39 +151,40 @@
     },function(e){photoFail(e,stamp);});
   }
   function applyRemote(r,connecting){
-    configure(r.link,r.locked,r.certificateHost);setRows(r.items,'online');lastCheck=Date.now();
+    if(!editingConnection)configure(r.link,r.locked,r.certificateHost);setRows(r.items,'online');lastCheck=Date.now();
     if(r.items.length){
       msg('전체 사진 '+bag.count.toLocaleString()+'장을 연결했습니다.');
-      if(connecting)start();else if(stage){if(!shown)advanceNow();else prefetch();}
+      if(connecting&&!editingConnection)start();else if(stage){if(!shown)advanceNow();else prefetch();}
     }
   }
   function refresh(playAfter){
-    if(scanBusy||!savedLink)return;
+    if(sleeping||scanBusy||!savedLink)return;
     busy(true);lastCheck=Date.now();
     if(!stage)msg('백업된 사진을 확인하고 있습니다…');
     request('refresh',{},true).then(function(r){
-      busy(false);applyRemote(r,playAfter && (!stage || !shown));
+      busy(false);if(sleeping)return;applyRemote(r,playAfter && (!stage || !shown));
     },function(e){
-      busy(false);
+      busy(false);if(sleeping)return;
       if(e.kind==='access'||e.kind==='missing'){empty(e.message);return;}
       var stamp=epoch;
-      if(origin==='cache'&&bag.count){if(!stage && playAfter)start();if(stage)prefetch();return;}
+      if(origin==='cache'&&bag.count){if(!stage && playAfter && !editingConnection)start();if(stage)prefetch();return;}
       request('cache').then(function(c){
-        if(stamp!==epoch)return;
-        if(c.items.length){setRows(c.items,'cache');if(!stage && playAfter)start();else if(stage)prefetch();}
+        if(stamp!==epoch||sleeping)return;
+        if(c.items.length){setRows(c.items,'cache');if(!stage && playAfter && !editingConnection)start();else if(stage)prefetch();}
         else if(!shown)empty(e.message);
         if(!stage)msg(e.message,true);
       },function(){if(!stage)msg(e.message,true);});
     });
   }
   el('albumForm').onsubmit=function(event){
-    event.preventDefault();if(scanBusy)return;
+    event.preventDefault();if(scanBusy||(sleeping&&!editingConnection))return;
     var link=el('link').value.trim(),pwd=el('password').value,host=el('certificateHost').value.trim().toLowerCase();
     if(!link)return;
-    if(savedLink===link&&host===savedHost&&!pwd&&origin==='online'&&bag.count){start();return;}
+    var reuse=link===savedLink && host===savedHost && !pwd && !el('clearPassword').checked;
+    if(reuse && origin==='online' && bag.count){returnToFrame();return;}
     busy(true);msg('앨범을 열고 사진 목록을 확인하고 있습니다…');
-    request('connect',{link:link,password:pwd,certificateHost:host,useSaved:link===savedLink&&host===savedHost&&!pwd},true).then(function(r){
-      busy(false);resetPlayer();bag=new ShuffleBag();applyRemote(r,true);
+    request('connect',{link:link,password:pwd,certificateHost:host,useSaved:reuse},true).then(function(r){
+      busy(false);editing(false);resetPlayer();bag=new ShuffleBag();applyRemote(r,true);if(sleeping)modeScreen(false);
     },function(e){busy(false);msg(e.message,true);});
   };
   el('checkUpdate').onclick=function(){Frame.checkUpdate();};
@@ -167,8 +194,8 @@
   el('surface').onclick=function(){toolbar(!controls);};
   el('next').onclick=function(){advanceNow();toolbar(true);};
   el('pause').onclick=function(){paused=!paused;el('pause').textContent=paused?'재생':'일시정지';if(paused)advance=false;schedule();toolbar(true);};
-  el('settings').onclick=function(){modeScreen(false);msg(origin==='cache'?'저장된 사진을 재생하고 있습니다.':'');};
-  el('resume').onclick=start;
+  el('settings').onclick=openSettings;el('standbySettings').onclick=openSettings;
+  el('resume').onclick=returnToFrame;
   el('guideToggle').onclick=function(){
     var open=el('guide').hidden;el('guide').hidden=!open;el('guideToggle').setAttribute('aria-expanded',String(open));el('chevron').textContent=open?'⌃':'⌄';
   };
@@ -176,18 +203,40 @@
   el('cancelForget').onclick=function(){el('confirm').hidden=true;};
   el('confirmForget').onclick=function(){
     el('confirm').hidden=true;resetPlayer();busy(true);
-    request('forget').then(function(){busy(false);bag=new ShuffleBag();configure('',false);modeScreen(false);msg('이 태블릿의 연결을 해제했습니다.');},function(e){busy(false);msg(e.message,true);});
+    request('forget').then(function(){busy(false);editing(false);bag=new ShuffleBag();configure('',false);modeScreen(false);msg('이 태블릿의 연결을 해제했습니다.');},function(e){busy(false);msg(e.message,true);});
   };
-  window.frameBack=function(){if(stage){modeScreen(false);return;}if(!el('confirm').hidden){el('confirm').hidden=true;return;}Frame.exit();};
+  window.frameBack=function(){if(window.hoursBack())return;if(!el('confirm').hidden){el('confirm').hidden=true;return;}if(editingConnection && savedLink){returnToFrame();return;}Frame.exit();};
   window.frameVisible=function(on){
-    visible=on;if(!on){clearTimeout(timer);clearTimeout(hideTimer);return;}
+    visible=on;if(on)window.hoursRefresh();if(sleeping)return;if(!on){clearTimeout(timer);clearTimeout(hideTimer);return;}
     if(stage){if(advance || !shown)advanceNow();else{schedule();prefetch();}}
   };
-  setInterval(function(){if(visible && stage && !scanBusy && Date.now()-lastCheck>=(origin==='cache'?60000:1800000))refresh(false);},30000);
+  setInterval(function(){if(!sleeping && visible && stage && !scanBusy && Date.now()-lastCheck>=(origin==='cache'?60000:1800000))refresh(false);},30000);
+  window.frameHoursChanged=function(rest,wake){
+    var was=sleeping;
+    sleeping=rest;
+    if(sleeping) {
+      if(!was || stage)resetPlayer();
+      modeScreen(false);
+      window.hoursRefresh();
+      return;
+    }
+    el('standby').hidden=true;
+    if(!stage)el('setup').hidden=false;
+    if(booted && savedLink && !editingConnection && (was||wake)){
+      modeScreen(true);
+      if(bag.count)start();
+      refresh(true);
+    }
+  };
+  if(sleeping)window.frameHoursChanged(true,false);
   request('boot').then(function(r){
+    booted=true;
     seconds=r.seconds||15;el('seconds').value=String(seconds);configure(r.link,r.locked,r.certificateHost);
-    if(!savedLink)return;
-    if(r.cache&&r.cache.length){setRows(r.cache,'cache');start();}
-    refresh(true);
-  },function(e){msg(e.message,true);});
+    sleeping=Frame.isResting();
+    if(sleeping)window.frameHoursChanged(true,false);
+    if(!savedLink){modeScreen(false);return;}
+    if(!sleeping)modeScreen(true);
+    if(r.cache&&r.cache.length){setRows(r.cache,'cache');if(!sleeping)start();}
+    if(!sleeping)refresh(true);
+  },function(e){modeScreen(false);msg(e.message,true);});
 })();

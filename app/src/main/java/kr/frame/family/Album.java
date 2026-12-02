@@ -65,6 +65,8 @@ final class Album {
         this.modernThumbnail = URI.create(base + "synofoto/api/v2/p/Thumbnail/get");
     }
 
+    void cancelRequests() { client.dispatcher().cancelAll(); }
+
     private static InetAddress privateAddress(String host) {
         String[] parts = host.split("\\.", -1);
         if (parts.length != 4) return null;
