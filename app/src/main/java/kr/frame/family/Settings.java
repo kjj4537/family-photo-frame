@@ -28,9 +28,9 @@ final class Settings {
         c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));
         return new JSONObject(new String(c.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),"UTF-8"));
     }
-    synchronized void save(String link,String pass) throws Exception {
+    synchronized void save(String link,String pass,String certificateHost) throws Exception {
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());
-        String payload=new JSONObject().put("link",link).put("password",pass).toString();
+        String payload=new JSONObject().put("link",link).put("password",pass).put("certificateHost",certificateHost).toString();
         String val=Base64.encodeToString(c.getIV(),Base64.NO_WRAP)+"."+Base64.encodeToString(c.doFinal(payload.getBytes("UTF-8")),Base64.NO_WRAP);
         if(!prefs.edit().putString("album",val).commit()) throw new java.io.IOException("settings");
     }

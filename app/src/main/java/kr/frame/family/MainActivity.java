@@ -23,7 +23,7 @@ public final class MainActivity extends Activity {
     private final class Session {
         final Album remote;
         final Photos local;
-        Session(Album a){remote=a; local=new Photos(new File(getCacheDir(),"album-"+Photos.hash(a.link).substring(0,24)));}
+        Session(Album a){remote=a; local=new Photos(new File(getCacheDir(),"album-"+Photos.hash(a.certificateHost.isEmpty() ? a.link : a.link+"|"+a.certificateHost).substring(0,24)));}
     }
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -72,33 +72,33 @@ public final class MainActivity extends Activity {
         JSONObject result=value("seconds",settings.seconds());
         JSONObject stored=settings.load();
         if(stored==null) return result;
-        Session s=new Session(new Album(stored.getString("link"),stored.getString("password")));
+        Session s=new Session(new Album(stored.getString("link"),stored.getString("password"),stored.optString("certificateHost")));
         synchronized(state){active=s;}
-        return result.put("link",s.remote.link).put("locked",!s.remote.password.isEmpty()).put("cache",s.local.cached());
+        return result.put("link",s.remote.link).put("locked",!s.remote.password.isEmpty()).put("certificateHost",s.remote.certificateHost).put("cache",s.local.cached());
     }
     private JSONObject scan(final int id, final int generation,final Session s) throws Exception {
         JSONArray items=s.remote.scan(new Album.Progress(){
             public boolean cancelled(){return closed||change!=generation;}
             public void counted(int n){js("window.frameProgress && window.frameProgress("+id+","+n+")");}
         });
-        return value("items",items).put("link",s.remote.link).put("locked",!s.remote.password.isEmpty());
+        return value("items",items).put("link",s.remote.link).put("locked",!s.remote.password.isEmpty()).put("certificateHost",s.remote.certificateHost);
     }
     private JSONObject handle(int id,String op,JSONObject args,int gen) throws Exception {
         if(op.equals("boot")) return boot();
         if(op.equals("seconds")) {settings.seconds(args.getInt("value"));return value("seconds",settings.seconds());}
         if(op.equals("connect")) {
             Session previous=active;
-            Album input=new Album(args.getString("link"),args.optString("password"));
-            if(previous!=null && previous.remote.link.equals(input.link) && args.optBoolean("useSaved"))
-                input=new Album(input.link,previous.remote.password);
+            Album input=new Album(args.getString("link"),args.optString("password"),args.optString("certificateHost"));
+            if(previous!=null && previous.remote.link.equals(input.link) && previous.remote.certificateHost.equals(input.certificateHost) && args.optBoolean("useSaved"))
+                input=new Album(input.link,previous.remote.password,input.certificateHost);
             Session candidate=new Session(input);
             JSONObject result=scan(id,gen,candidate);
             synchronized(state) {
                 if(closed||gen!=change) throw new InterruptedIOException();
-                settings.save(input.link,input.password);
+                settings.save(input.link,input.password,input.certificateHost);
                 active=candidate;
                 if(previous!=null) {
-                    if(previous.remote.link.equals(input.link)) previous.local.freeze();
+                    if(previous.remote.link.equals(input.link) && previous.remote.certificateHost.equals(input.certificateHost)) previous.local.freeze();
                     else previous.local.retire();
                 }
                 candidate.local.retain(result.getJSONArray("items"));
@@ -151,11 +151,12 @@ public final class MainActivity extends Activity {
                      View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE):0);
             }});
         }
+        @JavascriptInterface public void checkUpdate(){runOnUiThread(() -> AppUpdates.checkNow(MainActivity.this));}
         @JavascriptInterface public void exit(){runOnUiThread(new Runnable(){public void run(){finish();}});}
     }
     @Override public void onBackPressed(){js("window.frameBack ? window.frameBack() : Frame.exit()");}
-    @Override public void onPause(){js("window.frameVisible && window.frameVisible(false)");if(web!=null)web.onPause();super.onPause();}
-    @Override public void onResume(){super.onResume();if(web!=null){web.onResume();js("window.frameVisible && window.frameVisible(true)");}}
+    @Override public void onPause(){js("window.frameVisible && window.frameVisible(false)");if(web!=null)web.onPause();AppUpdates.pause(this);super.onPause();}
+    @Override public void onResume(){super.onResume();AppUpdates.resume(this);if(web!=null){web.onResume();js("window.frameVisible && window.frameVisible(true)");}}
     @Override public void onDestroy(){
         synchronized(state){closed=true;change++;}
         albums.shutdownNow();images.shutdownNow();

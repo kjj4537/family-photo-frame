@@ -8,6 +8,8 @@ import java.net.*;
 import java.util.*;
 import java.util.regex.*;
 import javax.net.ssl.SSLException;
+import java.util.concurrent.TimeUnit;
+import okhttp3.*;
 
 /** Read-only client for the album scope granted by a Synology Photos share link. */
 final class Album {
@@ -20,12 +22,14 @@ final class Album {
     private static final int PAGE = 250;
     final String link;
     final String password;
+    final String certificateHost;
+    private final OkHttpClient client;
     final String token;
     final URI api;
     final URI modernThumbnail;
     private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER);
 
-    Album(String source, String password) throws Problem {
+    Album(String source, String password, String certificateHost) throws Problem {
         URI u;
         try { u = new URI(source.trim()); } catch (Exception e) { throw badLink(); }
         if (!"https".equalsIgnoreCase(u.getScheme()) || u.getHost() == null || u.getUserInfo() != null
@@ -34,14 +38,47 @@ final class Album {
         if (!m.matches()) throw badLink();
         String prefix = m.group(1) == null ? "/" : m.group(1);
         if (prefix.startsWith("//") || prefix.contains("%") || prefix.contains("\\")) throw badLink();
+        this.certificateHost = certificateHost.trim().toLowerCase(Locale.ROOT);
         String origin = "https://" + u.getRawAuthority();
+        OkHttpClient.Builder network = new OkHttpClient.Builder()
+                .connectTimeout(8, TimeUnit.SECONDS).readTimeout(14, TimeUnit.SECONDS)
+                .callTimeout(25, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false);
+        if (!this.certificateHost.isEmpty()) {
+            InetAddress local = privateAddress(u.getHost());
+            final String name = this.certificateHost;
+            if (local == null || !name.matches("(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?"))
+                throw new Problem("link","공유 링크에는 NAS의 내부 IPv4 주소를, 인증서 이름에는 도메인 이름만 입력해 주세요.");
+            // The TLS name and HTTP Host stay on the certificate domain. Only address resolution is local.
+            network.proxy(Proxy.NO_PROXY).dns(host -> {
+                if (!host.equalsIgnoreCase(name)) throw new UnknownHostException(host);
+                return Collections.singletonList(local);
+            });
+            origin = "https://" + name + (u.getPort() < 0 ? "" : ":" + u.getPort());
+        }
+        this.client = network.build();
         String base = origin + prefix;
         String share = base + m.group(2) + "/sharing/";
         this.token = m.group(3);
-        this.link = share + token;
+        this.link = "https://" + u.getRawAuthority() + prefix + m.group(2) + "/sharing/" + token;
         this.password = password;
         this.api = URI.create(share + "webapi/entry.cgi");
         this.modernThumbnail = URI.create(base + "synofoto/api/v2/p/Thumbnail/get");
+    }
+
+    private static InetAddress privateAddress(String host) {
+        String[] parts = host.split("\\.", -1);
+        if (parts.length != 4) return null;
+        byte[] bytes = new byte[4];
+        for (int i = 0; i < 4; i++) {
+            if (!parts[i].matches("0|[1-9][0-9]{0,2}")) return null;
+            int n = Integer.parseInt(parts[i]);
+            if (n > 255) return null;
+            bytes[i] = (byte)n;
+        }
+        try {
+            InetAddress ip = InetAddress.getByAddress(bytes);
+            return ip.isSiteLocalAddress() ? ip : null;
+        } catch (UnknownHostException impossible) { return null; }
     }
 
     private static Problem badLink() {
@@ -66,33 +103,28 @@ final class Album {
         }
     }
     private byte[] request(URI address, String body, boolean sharingHeader, int limit) throws IOException {
-        HttpURLConnection c=(HttpURLConnection)address.toURL().openConnection();
-        try {
-            c.setConnectTimeout(8000); c.setReadTimeout(14000);
-            c.setInstanceFollowRedirects(false); c.setUseCaches(false);
-            c.setRequestProperty("Accept-Encoding","identity");
-            if (sharingHeader) c.setRequestProperty("X-SYNO-SHARING",token);
-            synchronized(cookies) {
-                for (Map.Entry<String,List<String>> h:cookies.get(address,Collections.<String,List<String>>emptyMap()).entrySet())
-                    for (String v:h.getValue()) c.addRequestProperty(h.getKey(),v);
-            }
-            if (body!=null) {
-                c.setRequestMethod("POST"); c.setDoOutput(true);
-                c.setRequestProperty("Content-Type","application/x-www-form-urlencoded; charset=UTF-8");
-                byte[] b=body.getBytes("UTF-8"); c.setFixedLengthStreamingMode(b.length);
-                try (OutputStream o=c.getOutputStream()) {o.write(b);}
-            }
-            int status=c.getResponseCode();
-            synchronized(cookies) {cookies.put(address,c.getHeaderFields());}
+        Request.Builder req = new Request.Builder().url(address.toString());
+        if (sharingHeader) req.header("X-SYNO-SHARING",token);
+        synchronized(cookies) {
+            for (Map.Entry<String,List<String>> h : cookies.get(address, Collections.emptyMap()).entrySet())
+                for (String value : h.getValue()) req.addHeader(h.getKey(),value);
+        }
+        if (body != null) req.post(RequestBody.create(MediaType.get("application/x-www-form-urlencoded; charset=UTF-8"), body));
+        try (Response response = client.newCall(req.build()).execute()) {
+            int status = response.code();
+            synchronized(cookies) { cookies.put(address,response.headers().toMultimap()); }
             if (status>=300 && status<400) throw new Problem("link","주소가 다른 페이지로 이동합니다. 태블릿 브라우저에서 앨범이 열린 뒤 표시되는 HTTPS 주소를 입력해 주세요.");
             if (status==401 || status==403) throw new Problem("access","앨범 접근이 거절되었습니다. 공유 권한과 앨범 암호를 확인해 주세요.");
             if (status==404 || status==410) throw new Problem("missing","앨범 주소 또는 사진을 찾을 수 없습니다.");
             if (status>=500) throw new Problem("network","시놀로지가 잠시 응답하지 않습니다.");
             if (status!=200) throw new Problem("response","시놀로지 응답을 확인할 수 없습니다 (HTTP "+status+").");
-            return read(c.getInputStream(),limit);
+            return read(response.body().byteStream(),limit);
         } catch (SSLException e) {
-            throw new Problem("network","태블릿에서 신뢰할 수 있는 HTTPS 인증서와 NAS 주소를 확인해 주세요.");
-        } finally {c.disconnect();}
+            String hint = certificateHost.isEmpty() && privateAddress(api.getHost()) != null
+                    ? "내부 IP로 연결할 때는 아래의 ‘NAS 인증서 이름’에 DSM 기본 인증서의 도메인을 입력해 주세요."
+                    : "NAS 인증서를 확인하지 못했습니다. 인증서의 이름·유효기간과 태블릿 날짜를 확인해 주세요.";
+            throw new Problem("network",hint);
+        }
     }
     private JSONObject json(String params, boolean share, boolean login) throws IOException {
         byte[] b=request(api,params,share,4*1024*1024);
