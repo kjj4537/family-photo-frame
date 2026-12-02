@@ -26,13 +26,22 @@ public final class FrameScheduleInstrumentation extends Instrumentation {
             Context c=getTargetContext();
             PowerManager power=(PowerManager)c.getSystemService(Context.POWER_SERVICE);
             String link="https://127.0.0.1:9/mo/sharing/fixture";
-            new Settings(c.getSharedPreferences("frame",Context.MODE_PRIVATE)).save(link,"","");
+            Settings credentials=new Settings(c.getSharedPreferences("frame",Context.MODE_PRIVATE));
+            credentials.save(link,"fixture-password","");
+            JSONObject saved=new Settings(c.getSharedPreferences("frame",Context.MODE_PRIVATE)).load();
+            if(!link.equals(saved.getString("link")) || !"fixture-password".equals(saved.getString("password")))
+                throw new AssertionError("Saved album credentials after reopening");
             Photos local=new Photos(new File(c.getCacheDir(),"album-"+Photos.hash(link).substring(0,24)));
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             Bitmap b=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888);
             b.compress(Bitmap.CompressFormat.JPEG,80,bytes);b.recycle();
             local.put("1-"+Photos.hash("fixture").substring(0,16)+".jpg",bytes.toByteArray(),local.version());
 
+            FrameAlarms.save(c,FrameHours.defaults().json());
+            Intent i=new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activities=addMonitor(MainActivity.class.getName(),null,false);
+            if(startActivitySync(i)==null) throw new AssertionError("Initial activity");
+            await(() -> cachedPhotoVisible(c),30000,"open saved album without entering password");
             ZonedDateTime now=ZonedDateTime.now();
             ZonedDateTime start=now.plusMinutes(1).withSecond(0).withNano(0);
             if(Duration.between(now,start).getSeconds()<45) start=start.plusMinutes(1);
@@ -42,9 +51,7 @@ public final class FrameScheduleInstrumentation extends Instrumentation {
             rules.getJSONObject("dates").put(start.toLocalDate().toString(),new JSONArray()
                     .put(start.getHour()*60+start.getMinute()).put(end.getHour()*60+end.getMinute()));
             FrameAlarms.save(c,rules);
-            Intent i=new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            activities=addMonitor(MainActivity.class.getName(),null,false);
-            if(startActivitySync(i)==null) throw new AssertionError("Initial activity");
+            runOnMainSync(() -> { MainActivity.scheduleEvent(); FrameAlarms.plan(c,false); });
             await(() -> !power.isInteractive(),38000,"display timed out during standby");
             long toStart=start.toInstant().toEpochMilli()-System.currentTimeMillis();
             await(() -> power.isInteractive() && cachedPhotoVisible(c),toStart+22000,"scheduled wake and photo playback");
@@ -65,7 +72,7 @@ public final class FrameScheduleInstrumentation extends Instrumentation {
             android.view.View child=((android.view.ViewGroup)content).getChildAt(0);
             if(!(child instanceof android.webkit.WebView)){state.set("false");return;}
             ((android.webkit.WebView)child).evaluateJavascript(
-                    "!document.getElementById('stage').hidden && !document.getElementById('picture').hidden",
+                    "document.getElementById('setup').hidden && !document.getElementById('stage').hidden && !document.getElementById('picture').hidden",
                     state::set);
         });
         for(int i=0;i<20 && state.get()==null;i++)SystemClock.sleep(50);
