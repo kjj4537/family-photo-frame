@@ -1,6 +1,7 @@
 (function(){
   'use strict';
   function el(id){return document.getElementById(id);}
+  var sleeping=Frame.isResting(), booted=false;
   var requests={},serial=0,scanId=0,scanBusy=false;
   var bag=new ShuffleBag(), savedLink='', savedHost='', savedPassword=false, origin='online', seconds=15;
   var stage=false,visible=true,paused=false,controls=false,epoch=0,loading=false,buffer=null;
@@ -43,7 +44,9 @@
     if(on && !paused && shown)hideTimer=setTimeout(function(){toolbar(false);},5500);
   }
   function modeScreen(on){
-    stage=on;el('stage').hidden=!on;el('setup').hidden=on;
+    on=on&&!sleeping;
+    stage=on;el('stage').hidden=!on;el('setup').hidden=on||sleeping;
+    el('standby').hidden=!sleeping;
     Frame.playing(on);clearTimeout(timer);timer=0;
     if(!on){toolbar(false);clearTimeout(retryTimer);el('resume').hidden=!bag.count;}
   }
@@ -66,7 +69,7 @@
     if(stage && !shown)advanceNow();
   }
   function start(){
-    if(!bag.count)return;modeScreen(true);toolbar(false);
+    if(sleeping||!bag.count)return;modeScreen(true);toolbar(false);
     if(shown){schedule();prefetch();}else advanceNow();
   }
   function schedule(){
@@ -132,18 +135,18 @@
     }
   }
   function refresh(playAfter){
-    if(scanBusy||!savedLink)return;
+    if(sleeping||scanBusy||!savedLink)return;
     busy(true);lastCheck=Date.now();
     if(!stage)msg('백업된 사진을 확인하고 있습니다…');
     request('refresh',{},true).then(function(r){
-      busy(false);applyRemote(r,playAfter && (!stage || !shown));
+      busy(false);if(sleeping)return;applyRemote(r,playAfter && (!stage || !shown));
     },function(e){
-      busy(false);
+      busy(false);if(sleeping)return;
       if(e.kind==='access'||e.kind==='missing'){empty(e.message);return;}
       var stamp=epoch;
       if(origin==='cache'&&bag.count){if(!stage && playAfter)start();if(stage)prefetch();return;}
       request('cache').then(function(c){
-        if(stamp!==epoch)return;
+        if(stamp!==epoch||sleeping)return;
         if(c.items.length){setRows(c.items,'cache');if(!stage && playAfter)start();else if(stage)prefetch();}
         else if(!shown)empty(e.message);
         if(!stage)msg(e.message,true);
@@ -151,13 +154,13 @@
     });
   }
   el('albumForm').onsubmit=function(event){
-    event.preventDefault();if(scanBusy)return;
+    event.preventDefault();if(scanBusy||sleeping)return;
     var link=el('link').value.trim(),pwd=el('password').value,host=el('certificateHost').value.trim().toLowerCase();
     if(!link)return;
     if(savedLink===link&&host===savedHost&&!pwd&&origin==='online'&&bag.count){start();return;}
     busy(true);msg('앨범을 열고 사진 목록을 확인하고 있습니다…');
     request('connect',{link:link,password:pwd,certificateHost:host,useSaved:link===savedLink&&host===savedHost&&!pwd},true).then(function(r){
-      busy(false);resetPlayer();bag=new ShuffleBag();applyRemote(r,true);
+      busy(false);if(sleeping)return;resetPlayer();bag=new ShuffleBag();applyRemote(r,true);
     },function(e){busy(false);msg(e.message,true);});
   };
   el('checkUpdate').onclick=function(){Frame.checkUpdate();};
@@ -178,16 +181,36 @@
     el('confirm').hidden=true;resetPlayer();busy(true);
     request('forget').then(function(){busy(false);bag=new ShuffleBag();configure('',false);modeScreen(false);msg('이 태블릿의 연결을 해제했습니다.');},function(e){busy(false);msg(e.message,true);});
   };
-  window.frameBack=function(){if(stage){modeScreen(false);return;}if(!el('confirm').hidden){el('confirm').hidden=true;return;}Frame.exit();};
+  window.frameBack=function(){if(window.hoursBack())return;if(stage){modeScreen(false);return;}if(!el('confirm').hidden){el('confirm').hidden=true;return;}Frame.exit();};
   window.frameVisible=function(on){
-    visible=on;if(!on){clearTimeout(timer);clearTimeout(hideTimer);return;}
+    visible=on;if(on)window.hoursRefresh();if(sleeping)return;if(!on){clearTimeout(timer);clearTimeout(hideTimer);return;}
     if(stage){if(advance || !shown)advanceNow();else{schedule();prefetch();}}
   };
-  setInterval(function(){if(visible && stage && !scanBusy && Date.now()-lastCheck>=(origin==='cache'?60000:1800000))refresh(false);},30000);
+  setInterval(function(){if(!sleeping && visible && stage && !scanBusy && Date.now()-lastCheck>=(origin==='cache'?60000:1800000))refresh(false);},30000);
+  window.frameHoursChanged=function(rest,wake){
+    var was=sleeping;
+    sleeping=rest;
+    if(sleeping) {
+      if(!was || stage)resetPlayer();
+      modeScreen(false);
+      window.hoursRefresh();
+      return;
+    }
+    el('standby').hidden=true;
+    if(!stage)el('setup').hidden=false;
+    if(booted && savedLink && (was||wake)){
+      if(bag.count)start();
+      refresh(true);
+    }
+  };
+  if(sleeping)window.frameHoursChanged(true,false);
   request('boot').then(function(r){
+    booted=true;
     seconds=r.seconds||15;el('seconds').value=String(seconds);configure(r.link,r.locked,r.certificateHost);
+    sleeping=Frame.isResting();
+    if(sleeping)window.frameHoursChanged(true,false);
     if(!savedLink)return;
-    if(r.cache&&r.cache.length){setRows(r.cache,'cache');start();}
-    refresh(true);
+    if(r.cache&&r.cache.length){setRows(r.cache,'cache');if(!sleeping)start();}
+    if(!sleeping)refresh(true);
   },function(e){msg(e.message,true);});
 })();
