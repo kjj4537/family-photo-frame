@@ -4,7 +4,7 @@
 
 ## 설치
 
-태블릿에서 [v1.0 릴리스](https://github.com/kjj4537/family-photo-frame/releases/tag/v1.0)를 열고 **Assets**의 `FamilyPhotoFrame.apk`를 내려받아 설치합니다. 비공개 저장소이므로 접근 권한이 있는 GitHub 계정으로 로그인해야 합니다.
+태블릿에서 [v1.0 릴리스](https://github.com/kjj4537/family-photo-frame/releases/tag/v1.0)를 열고 **Assets**의 `FamilyPhotoFrame.apk`를 내려받아 설치합니다. GitHub 로그인 없이 내려받을 수 있습니다.
 
 ## 연결
 
