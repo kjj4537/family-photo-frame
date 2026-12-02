@@ -12,6 +12,7 @@ import org.json.*;
 
 public final class MainActivity extends Activity {
     private WebView web;
+    private boolean slideshow;
     private Settings settings;
     private final ExecutorService albums=Executors.newSingleThreadExecutor();
     private final ExecutorService images=Executors.newSingleThreadExecutor();
@@ -29,6 +30,15 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         settings=new Settings(getSharedPreferences("frame",MODE_PRIVATE));
         web=new WebView(this); web.setBackgroundColor(0xff172b28);
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            web.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                if (slideshow) view.setPadding(0,0,0,0);
+                else view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                return insets;
+            });
+        }
         WebSettings w=web.getSettings(); w.setJavaScriptEnabled(true);
         w.setAllowFileAccess(false);w.setAllowContentAccess(false);
         w.setAllowFileAccessFromFileURLs(false);w.setAllowUniversalAccessFromFileURLs(false);
@@ -144,6 +154,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void playing(final boolean yes) {
             runOnUiThread(new Runnable(){public void run(){
                 if(closed)return;
+                slideshow=yes;
+                if (android.os.Build.VERSION.SDK_INT>=35) web.requestApplyInsets();
                 if(yes)getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 getWindow().getDecorView().setSystemUiVisibility(yes?
