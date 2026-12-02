@@ -1,0 +1,18 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'kr.frame.family'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'kr.frame.family'
+        minSdk 24
+        targetSdk 32
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
