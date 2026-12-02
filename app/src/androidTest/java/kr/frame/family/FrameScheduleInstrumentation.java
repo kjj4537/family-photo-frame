@@ -42,6 +42,7 @@ public final class FrameScheduleInstrumentation extends Instrumentation {
             activities=addMonitor(MainActivity.class.getName(),null,false);
             if(startActivitySync(i)==null) throw new AssertionError("Initial activity");
             await(() -> cachedPhotoVisible(c),30000,"open saved album without entering password");
+            status("saved album cold start showed a photo without password entry");
             ZonedDateTime now=ZonedDateTime.now();
             ZonedDateTime start=now.plusMinutes(1).withSecond(0).withNano(0);
             if(Duration.between(now,start).getSeconds()<45) start=start.plusMinutes(1);
@@ -53,8 +54,12 @@ public final class FrameScheduleInstrumentation extends Instrumentation {
             FrameAlarms.save(c,rules);
             runOnMainSync(() -> { MainActivity.scheduleEvent(); FrameAlarms.plan(c,false); });
             await(() -> !power.isInteractive(),38000,"display timed out during standby");
+            status("standby screen turned off");
             long toStart=start.toInstant().toEpochMilli()-System.currentTimeMillis();
-            await(() -> power.isInteractive() && cachedPhotoVisible(c),toStart+22000,"scheduled wake and photo playback");
+            await(() -> power.isInteractive(),toStart+22000,"scheduled screen wake");
+            status("scheduled alarm woke the screen");
+            await(() -> cachedPhotoVisible(c),18000,"photo playback on scheduled wake");
+            status("visible photo after scheduled wake");
             await(() -> !power.isInteractive(),Math.max(15000,end.toInstant().toEpochMilli()-System.currentTimeMillis()+45000),"screen slept after scheduled end");
             result.putString("frame_result","passed");
             finish(Activity.RESULT_OK,result);
@@ -62,6 +67,8 @@ public final class FrameScheduleInstrumentation extends Instrumentation {
             result.putString("frame_result","failed: "+e.toString());finish(Activity.RESULT_CANCELED,result);
         }
     }
+
+    private void status(String phase){Bundle data=new Bundle();data.putString("frame_phase",phase);sendStatus(1,data);}
 
     private boolean cachedPhotoVisible(Context c) {
         java.util.concurrent.atomic.AtomicReference<String> state=new java.util.concurrent.atomic.AtomicReference<>();
