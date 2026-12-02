@@ -28,8 +28,18 @@ jobs:
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           image='system-images;android-28;google_apis;x86_64'
           sdkmanager --sdk_root="$ANDROID_HOME" --install 'emulator' 'platform-tools' "$image" > "$RUNNER_TEMP/frame-sdk.log" 2>&1 || { tr '\r' '\n' < "$RUNNER_TEMP/frame-sdk.log" | tail -30; exit 1; }
-          echo no | avdmanager create avd --name frame --package "$image" --device pixel --force
+          export ANDROID_USER_HOME="$RUNNER_TEMP/frame-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --name frame --path "$ANDROID_AVD_HOME/frame.avd" --package "$image" --device pixel --force
+          if [ ! -s "$ANDROID_AVD_HOME/frame.ini" ]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s/frame.avd\ntarget=android-28\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/frame.ini"
+          fi
+          test -s "$ANDROID_AVD_HOME/frame.avd/config.ini"
           nohup "$ANDROID_HOME/emulator/emulator" -avd frame -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/frame-emulator.log" 2>&1 &
+          emulator_pid=$!
+          sleep 3
+          kill -0 "$emulator_pid"
           timeout 150 adb wait-for-device
           for n in {1..150}; do
             if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]; then break; fi
