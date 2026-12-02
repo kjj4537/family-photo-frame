@@ -10,12 +10,15 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.app.KeyguardManager;
 import java.time.Instant;
 import java.time.ZoneId;
 import org.json.*;
 
 public final class FrameAlarms extends BroadcastReceiver {
     private static final String WAKE="kr.frame.family.SCHEDULE_WAKE";
+    private static final String LEGACY_WAKE="kr.frame.family.SCHEDULE_WAKE_LEGACY";
     private static final String EDGE="kr.frame.family.SCHEDULE_EDGE";
     private static final String ENTRY="kr.frame.family.ScheduledFrame";
     private static final int FLAGS=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
@@ -44,9 +47,15 @@ public final class FrameAlarms extends BroadcastReceiver {
     static boolean isWake(Intent i) {
         return i!=null && WAKE.equals(i.getAction()) && i.getComponent()!=null && ENTRY.equals(i.getComponent().getClassName());
     }
-    private static PendingIntent wake(Context c) {
-        Intent i=new Intent(WAKE).setComponent(new ComponentName(c,ENTRY))
+    private static Intent wakeIntent(Context c) {
+        return new Intent(WAKE).setComponent(new ComponentName(c,ENTRY))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    }
+    private static PendingIntent wake(Context c) {
+        if(Build.VERSION.SDK_INT<=28) {
+            return PendingIntent.getBroadcast(c,510,new Intent(c,FrameAlarms.class).setAction(LEGACY_WAKE),FLAGS);
+        }
+        Intent i=wakeIntent(c);
         Bundle options=null;
         if(Build.VERSION.SDK_INT>=35) {
             options=ActivityOptions.makeBasic().setPendingIntentCreatorBackgroundActivityStartMode(
@@ -87,8 +96,30 @@ public final class FrameAlarms extends BroadcastReceiver {
         if(restoreActive && hours.active(now,zone) && c.getSharedPreferences("frame",Context.MODE_PRIVATE).contains("album"))
             arm(alarms,c,now.toEpochMilli()+1000L,launch,true);
     }
+    @SuppressWarnings("deprecation")
+    private static void wakeLegacy(Context c) {
+        FrameHours rules=hours(c);
+        if(!rules.enabled || resting(c) || !c.getSharedPreferences("frame",Context.MODE_PRIVATE).contains("album")) return;
+        KeyguardManager lock=(KeyguardManager)c.getSystemService(Context.KEYGUARD_SERVICE);
+        if(lock.isKeyguardLocked() && lock.isKeyguardSecure() && !rules.showLocked) return;
+        PowerManager power=(PowerManager)c.getSystemService(Context.POWER_SERVICE);
+        if(!power.isInteractive()) {
+            // API 24–28 can leave an existing singleTop activity stopped until the screen is on.
+            // Hold only for the handoff. The slideshow owns FLAG_KEEP_SCREEN_ON after it opens.
+            PowerManager.WakeLock handoff=power.newWakeLock(
+                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,"FamilyFrame:schedule");
+            handoff.acquire(5000L);
+        }
+        c.startActivity(wakeIntent(c));
+    }
     @Override public void onReceive(Context c,Intent i) {
         String action=i.getAction();
+        if(LEGACY_WAKE.equals(action) && Build.VERSION.SDK_INT<=28) {
+            wakeLegacy(c);
+            MainActivity.scheduleEvent();
+            plan(c,false);
+            return;
+        }
         boolean visible=MainActivity.scheduleEvent();
         plan(c,!visible && !EDGE.equals(action));
     }
