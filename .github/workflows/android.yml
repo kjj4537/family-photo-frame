@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - '.github/workflows/android.yml'
+      - 'app/**'
+      - 'gradle/**'
+      - 'build.gradle'
+      - 'settings.gradle'
 
 permissions:
   contents: read
@@ -18,7 +22,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Build the unsigned release
-        run: sh ./gradlew --no-daemon :app:assembleRelease
+        run: sh ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease
       - name: Package for offline signing
         run: |
           mkdir -p dist
